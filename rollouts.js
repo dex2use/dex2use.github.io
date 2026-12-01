@@ -51,6 +51,8 @@ const tasks = [
     ours: [],
     baselines: [
       { label: "BODex", src: "media/drill-bodex.mp4", poster: "media/drill-bodex.jpg", outcome: "failure", resultText: "Failure (non-functional grasp)" },
+      { label: "GOTT", src: "media/drill-gott-1.mp4", poster: "media/drill-gott-1.jpg", outcome: "failure", resultText: "Failure (non-functional grasp)" },
+      { label: "GOTT", src: "media/drill-gott-2.mp4", poster: "media/drill-gott-2.jpg", outcome: "failure", resultText: "Failure (fixed grasp)" },
     ],
   },
 ];
@@ -58,7 +60,9 @@ const tasks = [
 // Per-video crop so every window shows the same view (robot base, table and curtain line up).
 // s = zoom, x/y = shift in % of the frame; from aligning each video's static background.
 const framing = {
-  "drill-bodex": { s: 1.1348, x: 2.44, y: -5.54 },
+  "drill-bodex": { s: 1.1142, x: -3.3, y: -4.56 },
+  "drill-gott-1": { s: 1.1155, x: -3.35, y: -3.63 },
+  "drill-gott-2": { s: 1.1339, x: -3.79, y: -3.68 },
   "glue-bodex": { s: 1.1316, x: 0.41, y: -8.37 },
   "glue-gott": { s: 1.1063, x: -5.79, y: -4.85 },
   "glue-0568": { s: 1.1407, x: 2.34, y: -7.17 },
