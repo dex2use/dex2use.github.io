@@ -48,7 +48,11 @@ const tasks = [
   },
   {
     title: "Drill",
-    ours: [],
+    ours: [
+      { label: "Ours 1", src: "media/drill-ours-01.mp4", poster: "media/drill-ours-01.jpg", outcome: "success", resultText: "Success" },
+      { label: "Ours 2", src: "media/drill-ours-02.mp4", poster: "media/drill-ours-02.jpg", outcome: "success", resultText: "Success" },
+      { label: "Ours 3", src: "media/drill-ours-03.mp4", poster: "media/drill-ours-03.jpg", outcome: "success", resultText: "Success" },
+    ],
     baselines: [
       { label: "BODex", src: "media/drill-bodex.mp4", poster: "media/drill-bodex.jpg", outcome: "failure", resultText: "Failure (non-functional grasp)" },
       { label: "GOTT", src: "media/drill-gott-1.mp4", poster: "media/drill-gott-1.jpg", outcome: "failure", resultText: "Failure (non-functional grasp)" },
@@ -63,6 +67,9 @@ const framing = {
   "drill-bodex": { s: 1.1142, x: -3.3, y: -4.56 },
   "drill-gott-1": { s: 1.1155, x: -3.35, y: -3.63 },
   "drill-gott-2": { s: 1.1339, x: -3.79, y: -3.68 },
+  "drill-ours-01": { s: 1.132, x: -1.76, y: -4.71 },
+  "drill-ours-02": { s: 1.1317, x: -1.75, y: -4.75 },
+  "drill-ours-03": { s: 1.1313, x: -1.77, y: -4.51 },
   "glue-bodex": { s: 1.1316, x: 0.41, y: -8.37 },
   "glue-gott": { s: 1.1063, x: -5.79, y: -4.85 },
   "glue-0568": { s: 1.1407, x: 2.34, y: -7.17 },
