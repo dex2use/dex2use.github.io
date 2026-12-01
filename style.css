@@ -74,3 +74,4 @@ figcaption {
   header { width: calc(100% - .5rem); }
   h1 { font-size: 3.55vw; }
 }
+h3 { font-size: .95rem; font-weight: 550; color: #585d65; margin: 1.1rem 0 .75rem; }
