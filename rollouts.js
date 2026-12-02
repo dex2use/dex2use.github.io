@@ -21,6 +21,7 @@ const tasks = [
       { label: "Ours Fixed 3", src: "media/hammer-fix-0610.mp4", poster: "media/hammer-fix-0610.jpg", outcome: "success", resultText: "Success (human perturbation)" },
       { label: "Ours Fixed 4", src: "media/hammer-fix-0611.mp4", poster: "media/hammer-fix-0611.jpg", outcome: "success", resultText: "Success" },
       { label: "Ours Fixed 5", src: "media/hammer-fix-0616.mp4", poster: "media/hammer-fix-0616.jpg", outcome: "success", resultText: "Success (human perturbation)" },
+      { label: "Ours Fixed 6", src: "media/hammer-fix-0614.mp4", poster: "media/hammer-fix-0614.jpg", outcome: "success", resultText: "Success (human perturbation)" },
     ],
     baselines: [
       { label: "BODex", src: "media/hammer-bodex.mp4", poster: "media/hammer-bodex.jpg", outcome: "failure", resultText: "Failure (task wrench)" },
@@ -101,6 +102,7 @@ const framing = {
   "hammer-fix-0610": { s: 1.1477, x: -4.33, y: -6.12 },
   "hammer-fix-0611": { s: 1.1477, x: -4.33, y: -6.12 },
   "hammer-fix-0616": { s: 1.1477, x: -4.33, y: -6.12 },
+  "hammer-fix-0614": { s: 1.1477, x: -4.33, y: -6.12 },
   "hammer-gott": { s: 1.134, x: 1.26, y: -5.5 },
   "hammer-ours-01": { s: 1.1456, x: 1.47, y: -6.68 },
   "hammer-ours-02": { s: 1.1474, x: 1.06, y: -6.73 },
