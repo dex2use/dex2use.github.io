@@ -35,6 +35,19 @@ const tasks = [
   },
   {
     title: "Glue",
+    stage1: [
+      { label: "Stage1 1", src: "media/glue-s1-0629.mp4", poster: "media/glue-s1-0629.jpg" },
+      { label: "Stage1 2", src: "media/glue-s1-0631.mp4", poster: "media/glue-s1-0631.jpg" },
+      { label: "Stage1 3", src: "media/glue-s1-0632.mp4", poster: "media/glue-s1-0632.jpg" },
+      { label: "Stage1 4", src: "media/glue-s1-0637.mp4", poster: "media/glue-s1-0637.jpg" },
+      { label: "Stage1 5", src: "media/glue-s1-0645.mp4", poster: "media/glue-s1-0645.jpg" },
+      { label: "Stage1 6", src: "media/glue-s1-0647.mp4", poster: "media/glue-s1-0647.jpg" },
+      { label: "Stage1 7", src: "media/glue-s1-0648.mp4", poster: "media/glue-s1-0648.jpg" },
+      { label: "Stage1 8", src: "media/glue-s1-0649.mp4", poster: "media/glue-s1-0649.jpg" },
+      { label: "Stage1 9", src: "media/glue-s1-0650.mp4", poster: "media/glue-s1-0650.jpg" },
+      { label: "Stage1 10", src: "media/glue-s1-0657.mp4", poster: "media/glue-s1-0657.jpg" },
+      { label: "Stage1 11", src: "media/glue-s1-0658.mp4", poster: "media/glue-s1-0658.jpg" },
+    ],
     ours: [
       { label: "Ours 1", src: "media/glue-ours-01.mp4", poster: "media/glue-ours-01.jpg", outcome: "success", resultText: "Success" },
       { label: "Ours 2", src: "media/glue-ours-02.mp4", poster: "media/glue-ours-02.jpg", outcome: "success", resultText: "Success" },
@@ -86,6 +99,7 @@ const framing = {
   "glue-bodex": { s: 1.1316, x: 0.41, y: -8.37 },
   "glue-gott": { s: 1.1063, x: -5.79, y: -4.85 },
   "glue-0568": { s: 1.1407, x: 2.34, y: -7.17 },
+  "glue-s1": { s: 1.18, x: -8.8, y: -2.4 },
   "glue-ours-01": { s: 1.1389, x: 0.08, y: -4.75 },
   "glue-ours-02": { s: 1.14, x: 0, y: -4.5 },
   "glue-ours-03": { s: 1.1389, x: -0.22, y: -4.47 },
@@ -180,6 +194,7 @@ for (const task of tasks) {
   const h2 = document.createElement("h2");
   h2.textContent = task.title;
   section.append(h2);
+  renderGroup(section, "Stage1", task.stage1 || []);
   renderGroup(section, "Ours", task.ours);
   renderGroup(section, "Baselines", task.baselines);
   root.append(section);
