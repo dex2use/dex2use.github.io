@@ -25,8 +25,8 @@
 
   // Players in reading order, muted at 1x until the visitor turns sound on. A player is one clip (the hero or a [data-loop] video), one
   // side-by-side comparison ([data-sync]: its clips start together from the first frame; shorter ones hold their
-  // last frame), or the Method stepper ([data-stepper]: one clip on show at a time, its steps in turn). A frame's round
-  // button pauses its clip until pressed again.
+  // last frame), or the Method stepper ([data-stepper]: its steps in turn; it plays and pauses its own clips through
+  // resume and halt, and hands over after its last step). A frame's round button pauses its clip until pressed again.
   const players = [...document.querySelectorAll("video[data-hero], video[data-loop], [data-sync], [data-stepper]")].map((el) =>
     ({ el, videos: el.matches("video") ? [el] : [...el.querySelectorAll("video")], group: el.matches("[data-sync]"), vis: 0, held: false }));
   const playerOf = (el) => players.find((p) => p.el === el || p.videos.includes(el));
@@ -55,7 +55,7 @@
     // takes over, wrapping to the first. The Method stepper ends after its last step, so alone on screen it starts again
     // from its first. A player the visitor takes plays at once and the order resumes after it. A library video pauses them all.
     const IN = 0.5; // on screen: at least half of what fits in the viewport
-    let current = null, outside = null, wait = 0;
+    let current = null, outside = null, wait = 0, chosen = null; // chosen: the player the visitor took, while it has playback
     const onScreen = (p) => p.vis >= IN && !p.held;
     const showControls = (p) => { if (p.toggle) { p.videos[0].controls = true; p.toggle.hidden = true; } };
 
@@ -74,10 +74,12 @@
     };
     const select = (p, from) => {
       clearTimeout(wait);
-      if (current && current !== p) current.videos.forEach((v) => v.pause());
+      if (p !== chosen) chosen = null;
+      if (current && current !== p) (current.halt ? current.halt() : current.videos.forEach((v) => v.pause()));
       current = p;
       if (sound) hear(p && lead(p));
       if (!p) return;
+      if (p.resume) return p.resume(from);
       for (const v of p.videos) {
         if (!shown(v)) { v.pause(); continue; }
         if (from !== undefined) v.currentTime = from;
@@ -104,9 +106,16 @@
     take = (p, from) => {
       if (outside) { const o = outside; outside = null; o.pause(); }
       p.held = false;
+      chosen = p;
       if (p === current && from === undefined && p.videos.filter(shown).every((v) => !v.paused)) return;
       select(p, from);
     };
+    // The Method stepper hands over after its last step, and claims playback when its frame is fully on screen (unless
+    // a library video plays, the visitor paused it, or the visitor took the player that has playback and it is still on screen).
+    for (const p of players) {
+      p.handOver = () => advance(p);
+      p.claim = () => { if (!outside && !p.held && current !== p && !(current && current === chosen && onScreen(current))) select(p); };
+    }
 
     const turnOn = (p, v) => { sound = true; p.voice = v; take(p); hear(v); };
     for (const p of players) {
@@ -115,7 +124,7 @@
         v.addEventListener("click", () => (speakers.has(v) ? turnOn(p, v) : take(p)));
         v.addEventListener("focus", () => take(p));
         v.addEventListener("ended", () => {
-          if (p.next) return p === current && (p.next() ? select(p) : advance(p)); // the stepper's next step, or hand over after its last
+          if (p.resume) return; // the Method stepper moves on by itself
           if (!p.group) return advance(p);
           // A row of clips ([data-each]) loops each clip on its own; a pair waits for both, pauses, then hands over.
           if (p.el.hasAttribute("data-each")) return p === current && shown(v) && (v.currentTime = 0, v.play().catch(() => {}));
@@ -134,7 +143,7 @@
         speakers.set(v, b);
       }
       if (p.toggle) p.toggle.addEventListener("click", () => {
-        if (p.videos[0].paused) return take(p);
+        if (p.playing ? !p.playing() : p.videos[0].paused) return take(p);
         p.held = true;
         if (current === p) select(null);
       });
@@ -158,14 +167,14 @@
     document.addEventListener("ended", back, true);
   }
 
-  for (const p of players) {
+  for (const p of players) { // a round button shows the player's state: one clip's, or the Method stepper's (p.playing)
     if (!p.toggle) continue;
-    const v = p.videos[0], sync = () => {
-      p.toggle.toggleAttribute("data-paused", v.paused);
-      p.toggle.setAttribute("aria-label", v.paused ? "Play video" : "Pause video");
+    const sync = () => {
+      const off = p.playing ? !p.playing() : p.videos[0].paused;
+      p.toggle.toggleAttribute("data-paused", off);
+      p.toggle.setAttribute("aria-label", off ? "Play video" : "Pause video");
     };
-    v.addEventListener("play", sync);
-    v.addEventListener("pause", sync);
+    for (const v of p.videos) { v.addEventListener("play", sync); v.addEventListener("pause", sync); }
     sync();
   }
 
@@ -228,44 +237,378 @@
     show(false);
   }
 
-  // Method stepper: four steps on one segmented control, one frame, a progress bar per step and the step's caption. A step
-  // is a span of a clip: its own clip from start to end, or, when the first clip has data-film and data-chapters, its
-  // chapter of that one film (data-chapters holds each step's start in seconds). The picked step follows playback, and
-  // picking a step (click or arrow keys) jumps to its start. A step with [data-bank] (Stage I, Stage II) shows the card
-  // pinned in the frame, which names that stage's use of the shared bank.
+  // Method (.stepper): one player in three steps on one quiet row of step names, a hairline under the step on show (its
+  // progress, or, once the visitor has moved the ball, the count to moving on), the frame with its pause button, and the
+  // step's caption. Each step is a shot stacked in the frame ([data-step]) that plays its clips one after another, except the
+  // Stage I ⟷ Stage II shot (.duo), whose two clips play together, in passes.
+  //   Human demonstration: stops on the grasp bank at data-end (s), before the clip's loop seam. data-ball is the
+  //     square of that frame ("x y side", video pixels) the ball shows; media/bank-ball.jpg was cropped from it.
+  //   Stage I ⟷ Stage II: Stage I fills the frame and Stage II shows right of the divider (--s, a share of the width).
+  //     The divider's ball is the grasp bank (role=slider: drag it, or use the arrow keys).
+  //   One policy: the experts' relay, then the student, each named in its corner.
+  // The steps play in turn; picking one goes to its start. A shot swaps in only once its clip has a frame to show. Left
+  // alone, the split tells the story in two passes: the demonstration's bank flies into the ball (FLIP, a snapshot of
+  // the frame itself), which lands at --rest so Stage I leads, with one slow nudge toward Stage II on first view; at the
+  // second pass the ball sweeps left so Stage II plays in full from its starting grasp; then it glides to the centre and
+  // the halves close in on it while the one policy fades in beneath, as it swells and dissolves. Once the visitor moves
+  // the ball, nothing moves it for them: the pair keeps looping and the step moves on only after IDLE ms without input
+  // (or when they pick another step); it never moves on while they drag or the ball has keyboard focus. The page's
+  // playback model calls resume when it picks this player and halt when it drops it, and the player claims playback
+  // when its frame scrolls fully into view. If the browser refuses to start the clips, a play button stands in the
+  // centre. With reduced motion nothing moves or starts by itself, and the two stage clips keep in step under their own
+  // native controls.
   for (const box of document.querySelectorAll("[data-stepper]")) {
-    const player = playerOf(box), clips = player.videos, steps = [...box.querySelectorAll('[role="radio"]')];
-    const says = [...box.querySelectorAll(".stepper-says p")], fills = [...box.querySelectorAll(".stepper-bars b")];
-    const pin = box.querySelector(".pin"), job = pin.querySelector("span");
-    const film = clips[0].dataset.film ? clips[0] : null, starts = film ? film.dataset.chapters.split(" ").map(Number) : [];
-    if (film) film.src = film.dataset.film;
-    const clip = (k) => film || clips[k];
-    const span = (k) => (film ? [starts[k], starts[k + 1] ?? film.duration] : [0, clips[k].duration]);
-    let at = 0;
-    const paint = () => fills.forEach((f, i) => {
-      const [a, b] = span(at), done = i < at ? 1 : i > at ? 0 : b > a ? (clip(at).currentTime - a) / (b - a) : 0;
-      f.style.transform = `scaleX(${Math.min(1, Math.max(0, done))})`;
+    const player = playerOf(box), frame = box.querySelector(".frame"), row = box.querySelector('[role="radiogroup"]');
+    const steps = [...frame.querySelectorAll("[data-step]")].map((shot) => {
+      const clips = [...shot.querySelectorAll("video")];
+      return { shot, clips, parts: shot.matches(".duo") ? [clips] : clips.map((v) => [v]) };
     });
-    const show = (k) => { // everything step k shows besides its clip: the picked step, its caption, the bank card
+    const says = [...box.querySelectorAll(".stepper-says p")], fills = [...box.querySelectorAll(".stepper-bars b")], tracks = [...box.querySelectorAll(".stepper-bars i")];
+    const demo = steps[0].clips[0], duo = steps[1].shot, [first, second] = steps[1].clips, halves = [...duo.querySelectorAll(".half")];
+    const divider = duo.querySelector(".divider"), knob = divider.querySelector('[role="slider"]'), line = divider.querySelector(".line");
+    const start = frame.querySelector(".frame-play");
+    const tokens = getComputedStyle(document.documentElement), token = (name) => tokens.getPropertyValue(name).trim();
+    const EASE = token("--ease") || "ease-out", EASE_IO = token("--ease-io") || "ease-in-out";
+    const [D1, D2, D3] = ["--dur-1", "--dur-2", "--dur-3"].map((name) => parseFloat(token(name)) || 0);
+    const IDLE = 4000; // after the visitor moves the ball, the step moves on at the first pass end this long after their last input
+    const end = (v) => Number(v.dataset.end) || v.duration || 0;
+    const over = (v) => v.ended || (v.dataset.end !== undefined && v.currentTime >= end(v) - 0.05);
+    const rest = () => parseFloat(getComputedStyle(duo).getPropertyValue("--rest")) || 0.85;
+    const holder = (v) => v.closest(".part") || v; // what shows and hides with a clip: its labelled part, if it has one
+    // phase: "playing" (the clips on show play while the player is active), "moving" (between shots) or "done" (after
+    // the last step; the next resume starts again from the first). ticket numbers the moves, so the newest one wins.
+    // pass counts the split's passes in this visit; touched says the visitor has moved the ball in it.
+    let at = 0, part = 0, phase = "playing", active = false, ticket = 0, moves = [], glides = [];
+    let pass = 0, split = 0.85, dragging = false, touched = false, lastInput = -Infinity, hinted = false;
+
+    // The divider. Its own moves commit their end value at once and animate --s from where it was; stopping one keeps
+    // the place it had reached.
+    const setSplit = (s) => {
+      split = Math.min(1, Math.max(0, s));
+      duo.style.setProperty("--s", split.toFixed(4));
+      const n = Math.round(split * 100);
+      knob.setAttribute("aria-valuenow", String(n));
+      knob.setAttribute("aria-valuetext", `Stage I ${n}%, Stage II ${100 - n}%`);
+    };
+    const stopGlides = () => {
+      if (!glides.length) return;
+      const now = parseFloat(getComputedStyle(duo).getPropertyValue("--s"));
+      glides.forEach((a) => a.cancel());
+      glides = [];
+      if (Number.isFinite(now)) setSplit(now);
+    };
+    const glide = (to, duration, keyframes = [{ "--s": String(split) }, { "--s": String(to) }], easing = EASE_IO) => {
+      const a = duo.animate(keyframes, { duration, easing });
+      setSplit(to);
+      glides.push(a);
+      return a.finished.finally(() => { glides = glides.filter((g) => g !== a); });
+    };
+    const hands = () => dragging || knob.matches(":focus-visible"); // the visitor has the ball right now
+    const measure = () => duo.querySelectorAll(".side span").forEach((s) => s.parentElement.style.setProperty("--role-w", `${s.offsetWidth}px`)); // style.css's --role-w
+    addEventListener("resize", () => { if (!duo.hidden) measure(); });
+
+    // Moves between shots. Each returns its animations; settle ends them and leaves only the step on show.
+    const animate = (el, keyframes, timing) => { const a = el.animate(keyframes, { fill: "both", easing: EASE, ...timing }); moves.push(a); return a; };
+    const keepFocus = (el) => { if (el.contains(document.activeElement)) row.querySelector('[aria-checked="true"]').focus({ preventScroll: true }); };
+    const settle = () => {
+      moves.forEach((a) => a.cancel());
+      moves = [];
+      steps.forEach((s, i) => {
+        if (i !== at && !s.shot.hidden) keepFocus(s.shot); // focus never falls out with a clip that hides
+        s.shot.hidden = i !== at;
+        s.shot.style.zIndex = "";
+        s.shot.style.clipPath = "";
+      });
+      if (flier.isConnected) { knob.append(snap); flier.remove(); }
+    };
+    // The bank flies into the ball. FLIP: a flier above every shot is laid out where the ball lands, starts over the
+    // square of the paused frame the ball shows (a snapshot of that very frame), and moves by transform alone. The
+    // frame keeps a hole there, so the bank is never drawn twice, and fades out over the two stages beneath; then the
+    // ball takes the flier's place, the same picture in the same spot.
+    const snap = Object.assign(document.createElement("canvas"), { width: 256, height: 256 });
+    const flier = Object.assign(document.createElement("div"), { className: "flier" }), ring = document.createElement("i");
+    snap.hidden = true;
+    knob.append(snap);
+    const bankIntoBall = (out) => {
+      const f = frame.getBoundingClientRect(), k = knob.getBoundingClientRect(), u = f.width / (demo.videoWidth || 1280);
+      const [bx, by, side] = demo.dataset.ball.split(" ").map(Number);
+      snap.getContext("2d").drawImage(demo, bx - side / 2, by - side / 2, side, side, 0, 0, snap.width, snap.height);
+      snap.hidden = false;
+      flier.append(snap, ring);
+      Object.assign(flier.style, { left: `${k.left - f.left}px`, top: `${k.top - f.top}px`, width: `${k.width}px`, height: `${k.height}px` });
+      frame.append(flier);
+      const x = bx * u, y = by * u, r = (side * u) / 2, s = (2 * r) / k.width;
+      const dx = f.left + x - (k.left + k.width / 2), dy = f.top + y - (k.top + k.height / 2);
+      out.style.zIndex = 3;
+      out.style.clipPath = `path(evenodd, "M0 0H${f.width}V${f.height}H0Z M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z")`;
+      return [
+        animate(flier, [{ transform: `translate(${dx}px, ${dy}px) scale(${s})` }, { transform: "none" }], { duration: D3 }),
+        animate(ring, [{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], { duration: D3 }),
+        animate(out, [{ opacity: 1 }, { opacity: 0 }], { duration: D2 }),
+        animate(knob, [{ opacity: 0 }, { opacity: 0 }], { duration: D3 }),
+        animate(line, [{ transform: "scaleY(0)" }, { transform: "none" }], { duration: D2, delay: D3 - D2 }),
+        ...[...duo.querySelectorAll(".side")].map((el) => animate(el, [{ opacity: 0 }, { opacity: getComputedStyle(el).opacity }], { duration: D2, delay: D3 - D2 })),
+      ];
+    };
+    // A shot fades in over the last: quickly when the visitor picks a step, and as a slower dissolve when the sequence
+    // comes round again by itself; into the split, its line and ball grow in.
+    const crossfade = (into, slow = false) => {
+      into.style.zIndex = 3;
+      const list = [animate(into, [{ opacity: 0 }, { opacity: 1 }], slow ? { duration: D2, easing: EASE_IO } : { duration: D1, easing: "linear" })];
+      if (into === duo) list.push(animate(knob, [{ transform: "scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: D2 }),
+        animate(line, [{ transform: "scaleY(0)" }, { transform: "none" }], { duration: D2 }));
+      return list;
+    };
+    // Two experts become one policy: the ball glides to the centre, and the halves close in on it while the one policy
+    // fades in beneath; the ball swells and dissolves.
+    const merge = async (id) => {
+      rewind(2);
+      try {
+        await Promise.all(glides.map((a) => a.finished));
+        if (id !== ticket) return [];
+        await Promise.all([glide(0.5, D2), ready(steps[2].parts[0])]);
+      } catch { return []; }
+      if (id !== ticket) return [];
+      pause();
+      steps[2].shot.hidden = false;
+      duo.style.zIndex = 3;
+      return [
+        animate(steps[2].shot, [{ opacity: 0 }, { opacity: 1 }], { duration: D2 }),
+        animate(halves[0], [{ clipPath: "inset(0px 50% 0px 0px)" }, { clipPath: "inset(0px 50% 0px 50%)" }], { duration: D2, easing: EASE_IO }),
+        animate(halves[1], [{ clipPath: "inset(0px 0px 0px 50%)" }, { clipPath: "inset(0px 50% 0px 50%)" }], { duration: D2, easing: EASE_IO }),
+        animate(line, [{ opacity: 1 }, { opacity: 0 }], { duration: D2 }),
+        animate(knob, [{ transform: "none", opacity: 1 }, { transform: "scale(1.12)", opacity: 1, offset: 0.4 }, { transform: "scale(1.25)", opacity: 0 }], { duration: D2 }),
+      ];
+    };
+
+    // Playback of the step on show. A clip loads when it is the step on show or comes next, once the one before it is
+    // halfway through.
+    const load = (clips) => clips.forEach((v) => {
+      if (v.preload === "auto") return;
+      v.preload = "auto";
+      if (v.readyState === 0 && v.networkState !== HTMLMediaElement.NETWORK_LOADING) v.load();
+    });
+    const meta = (clips) => clips.forEach((v) => { if (v.preload === "none") { v.preload = "metadata"; v.load(); } });
+    // Resolves once every clip shows its own frame where it stands (or after 2.5 s, its poster standing in). A paused
+    // clip that never played shows its poster, so each one seeks in place first: a seek draws the frame itself.
+    const ready = (clips) => {
+      load(clips);
+      return Promise.all(clips.map((v) => new Promise((done) => {
+        const t = setTimeout(done, 2500);
+        const seek = () => { v.addEventListener("seeked", () => { clearTimeout(t); done(); }, { once: true }); v.currentTime = v.currentTime; };
+        if (v.readyState >= 1) seek();
+        else v.addEventListener("loadedmetadata", seek, { once: true });
+      })));
+    };
+    const pause = () => steps.forEach((s) => s.clips.forEach((v) => v.pause()));
+    const play = () => {
+      if (!active || phase !== "playing") return;
+      load(steps[at].parts[part]);
+      for (const v of steps[at].parts[part]) {
+        if (over(v)) continue;
+        v.playbackRate = 1;
+        v.play().catch((e) => { if (e.name === "NotAllowedError") start.hidden = false; }); // the browser wants a tap first
+      }
+    };
+    const later = () => (part + 1 < steps[at].parts.length ? steps[at].parts[part + 1] : steps[(at + 1) % steps.length].parts[0]);
+    const enter = () => {
+      play();
+      if (at !== 1 || reducedMotion || hinted) return;
+      // On first view, once the ball has landed and a beat has passed, it nudges slowly toward Stage II and back. If the
+      // player was halted in that beat, the nudge waits for the next time the step plays.
+      const visit = ticket, r = rest();
+      setTimeout(() => {
+        if (visit !== ticket || !active || hinted || touched || hands()) return;
+        hinted = true;
+        glide(r, 1000, [{ "--s": String(r), easing: EASE_IO }, { "--s": String(r - 0.3), offset: 0.45, easing: EASE_IO }, { "--s": String(r) }], "linear").catch(() => {});
+      }, D3);
+    };
+    const rewind = (k) => { // step k back to its start: its first clips rewound, any later ones hidden
+      const s = steps[k];
+      s.parts.forEach((clips, i) => clips.forEach((v) => {
+        v.pause();
+        if (s.parts.length > 1) holder(v).hidden = i > 0;
+        v.currentTime = 0;
+      }));
+    };
+    const span = (k) => { // [seconds played, seconds in all] of step k
+      if (k === 1) { const len = end(first); return [pass * len + Math.min(first.currentTime, len), 2 * len]; }
+      const lens = steps[k].parts.map(([v]) => end(v));
+      return [lens.slice(0, part).reduce((a, b) => a + b, 0) + Math.min(steps[k].parts[part][0].currentTime, lens[part]), lens.reduce((a, b) => a + b, 0)];
+    };
+    const paint = () => fills.forEach((f, i) => {
+      let [done, all] = i === at ? span(i) : [i < at ? 1 : 0, 1];
+      if (i === 1 && at === 1 && touched) [done, all] = [hands() ? 0 : performance.now() - lastInput, IDLE]; // the count to moving on
+      tracks[i].classList.toggle("on", i === at);
+      f.style.transform = `scaleX(${all > 0 ? Math.min(1, Math.max(0, done / all)) : 0})`;
+    });
+    const mark = pickRow(row, (value) => { go(Number(value)); take(player); });
+    const label = (k) => { mark(String(k)); says.forEach((s, i) => s.classList.toggle("on", i === k)); };
+
+    const go = async (k, auto = false) => {
+      const from = at, id = ++ticket, bank = from === 0 && k === 1 && (auto || demo.currentTime >= end(demo) - 0.7);
+      const exit = from === 1 && k === 2 && !reducedMotion;
+      settle();
+      if (!exit) { stopGlides(); pause(); }
+      if (k === 1) { pass = 0; touched = false; lastInput = -Infinity; setSplit(reducedMotion ? 0.5 : rest()); }
       at = k;
-      mark(String(k));
-      says.forEach((s, i) => s.classList.toggle("on", i === k));
-      const bank = steps[k].dataset.bank;
-      pin.classList.toggle("on", Boolean(bank));
-      if (bank) job.textContent = bank;
+      part = 0;
+      label(k);
+      meta(steps[k].clips); // every clip's length, so the hairline runs true from the start
+      if (k === from) { rewind(k); paint(); phase = "playing"; return enter(); }
+      phase = "moving";
+      let list = [];
+      if (exit) list = await merge(id);
+      else {
+        rewind(k);
+        if (!reducedMotion) await ready(steps[k].parts[0]); // the old shot stays until the new one has a frame
+        if (id !== ticket) return;
+        steps[k].shot.hidden = false;
+        if (k === 1) measure();
+        if (!reducedMotion) list = bank ? bankIntoBall(steps[from].shot) : crossfade(steps[k].shot, auto);
+      }
       paint();
+      if (id !== ticket) return;
+      try { await Promise.all(list.map((a) => a.finished)); } catch { return; }
+      if (id !== ticket) return;
+      settle();
+      phase = "playing";
+      enter();
     };
-    const go = (k) => { // jump to the start of step k
-      if (!film) clips.forEach((v, i) => { v.hidden = i !== k; if (i !== k) v.pause(); });
-      clip(k).currentTime = span(k)[0];
-      show(k);
+    const shift = async (p) => { // the step's next clip fades in over the last, once it has a frame to show
+      const id = ++ticket, prev = steps[at].parts[part], next = steps[at].parts[p];
+      phase = "moving";
+      next.forEach((v) => { v.currentTime = 0; });
+      if (!reducedMotion) await ready(next);
+      if (id !== ticket) return;
+      part = p;
+      next.forEach((v) => { holder(v).hidden = false; holder(v).style.zIndex = 1; });
+      paint();
+      if (!reducedMotion) {
+        try { await Promise.all(next.map((v) => animate(holder(v), [{ opacity: 0 }, { opacity: 1 }], { duration: D1, easing: "linear" }).finished)); } catch { return; }
+        if (id !== ticket) return;
+      }
+      prev.forEach((v) => { keepFocus(holder(v)); holder(v).hidden = true; });
+      next.forEach((v) => { holder(v).style.zIndex = ""; });
+      settle();
+      phase = "playing";
+      play();
     };
-    const mark = pickRow(box.querySelector('[role="radiogroup"]'), (value) => { go(Number(value)); take(player); });
-    player.next = () => { go((at + 1) % steps.length); return at > 0; }; // false after the last step: back at the first, paused
-    clips.forEach((v) => v.addEventListener("timeupdate", () => {
-      const k = film ? Math.max(0, starts.findLastIndex((s) => s <= film.currentTime + 0.05)) : at; // in the film, the time picks the step
-      if (k === at) paint(); else show(k);
-    }));
+    // The split's passes. Left alone: the second pass starts with the sweep that shows Stage II from its first frame,
+    // and after it the step moves on. While the visitor has the ball, and until IDLE ms after their last input (a move,
+    // or letting go of it), the pair goes round again and the pass does not count.
+    const again = () => { steps[1].clips.forEach((v) => { v.currentTime = 0; v.playbackRate = 1; }); play(); }; // both rewound together: one clock again
+    const ended = () => {
+      if (phase !== "playing" || !steps[at].parts[part].every(over)) return;
+      if (part + 1 < steps[at].parts.length) return shift(part + 1);
+      if (reducedMotion) return;
+      if (at === 1) {
+        if (hands() || performance.now() - lastInput < IDLE) return again();
+        pass++;
+        if (!touched && pass === 1) { again(); stopGlides(); glide(0.1, D3).catch(() => {}); return; }
+        return go(2, true);
+      }
+      if (at + 1 < steps.length) return go(at + 1, true);
+      phase = "done";
+      player.handOver?.();
+    };
+    // The demonstration stops on the bank at exactly its mark, whatever frame playback reached (never at its end).
+    const cut = () => {
+      if (reducedMotion || at !== 0) return;
+      demo.pause();
+      demo.addEventListener("seeked", ended, { once: true });
+      demo.currentTime = end(demo);
+    };
+    // Frame-accurate checks where the browser has them: the demonstration's mark, the next clips' loading, and the
+    // pair's one clock: Stage II runs 3% fast or slow until it is within 20 ms of Stage I (a seek would decode from the
+    // clip's only keyframe and stutter).
+    const watch = (v) => {
+      if (reducedMotion || v.paused || phase !== "playing" || !steps[at].clips.includes(v)) return;
+      if (v === demo && v.currentTime >= end(v) - 0.005) return cut();
+      const [done, all] = span(at);
+      if (all && done / all >= 0.5) load(later());
+      if (v !== first || second.paused) return;
+      const drift = second.currentTime - first.currentTime;
+      if (Math.abs(drift) > 0.05) second.playbackRate = drift > 0 ? 0.97 : 1.03;
+      else if (Math.abs(drift) < 0.02) second.playbackRate = 1;
+    };
+    for (const { clips } of steps) for (const v of clips) {
+      v.addEventListener("ended", v === demo ? cut : ended);
+      v.addEventListener("timeupdate", () => { paint(); watch(v); });
+      v.addEventListener("playing", () => { start.hidden = true; });
+      if ("requestVideoFrameCallback" in v) { const tick = () => { watch(v); v.requestVideoFrameCallback(tick); }; v.requestVideoFrameCallback(tick); }
+    }
+    start.addEventListener("click", () => { start.hidden = true; take(player); play(); });
+
+    // Drag the ball (or anywhere on the 44px strip) sideways, drawn once per frame; vertical swipes still scroll the
+    // page. Arrow keys move it by 5%, Page keys by 10%, Home and End to the edges.
+    const touch = () => { touched = hinted = true; lastInput = performance.now(); stopGlides(); };
+    divider.addEventListener("pointerdown", (e) => {
+      if (phase === "moving" || e.button !== 0) return;
+      if (e.pointerType === "mouse") e.preventDefault();
+      divider.setPointerCapture(e.pointerId);
+      duo.classList.add("dragging");
+      const r = duo.getBoundingClientRect(), grab = e.clientX - (r.left + split * r.width);
+      let x = e.clientX, frameId = 0;
+      const draw = () => { frameId = 0; setSplit((x - grab - r.left) / r.width); };
+      const move = (m) => {
+        if (!dragging) dragging = true;
+        touch();
+        x = m.clientX;
+        if (!frameId) frameId = requestAnimationFrame(draw);
+      };
+      const done = () => {
+        divider.removeEventListener("pointermove", move);
+        divider.removeEventListener("pointerup", done);
+        divider.removeEventListener("pointercancel", done);
+        if (frameId) { cancelAnimationFrame(frameId); draw(); }
+        duo.classList.remove("dragging");
+        dragging = false;
+        lastInput = performance.now(); // letting go is the last input: holding the ball still is not idle time
+      };
+      divider.addEventListener("pointermove", move);
+      divider.addEventListener("pointerup", done);
+      divider.addEventListener("pointercancel", done);
+    });
+    knob.addEventListener("keydown", (e) => {
+      const by = { ArrowLeft: -0.05, ArrowDown: -0.05, ArrowRight: 0.05, ArrowUp: 0.05, PageDown: -0.1, PageUp: 0.1 }[e.key];
+      const to = e.key === "Home" ? 0 : e.key === "End" ? 1 : by === undefined ? null : Math.round(Math.min(1, Math.max(0, split + by)) * 100) / 100;
+      if (to === null || phase === "moving") return;
+      e.preventDefault();
+      touch();
+      if (reducedMotion) setSplit(to);
+      else glide(to, D1, undefined, EASE).catch(() => {});
+    });
+    knob.addEventListener("blur", () => { lastInput = performance.now(); }); // so is keyboard focus leaving it
+
+    // The page's playback model drives the player; scrolled fully into view, the player claims playback from a clip
+    // that is only partly on screen (the first callback is the state at load, which claims nothing).
+    const img = knob.querySelector("img");
+    // A halt freezes the ball's own glides with the clips, and the next resume lets them go on from where they stopped.
+    player.resume = (from) => {
+      active = true;
+      img.loading = "eager"; // the ball's picture, ready before the step that shows it
+      glides.forEach((a) => { if (a.playState === "paused") a.play(); });
+      if (phase === "done") return go(0, true);
+      if (phase === "moving") return;
+      if (from === 0) return go(at);
+      enter();
+    };
+    player.halt = () => { active = false; pause(); glides.forEach((a) => a.pause()); };
+    player.playing = () => active; // for the frame's pause button
+    let seen = false;
+    new IntersectionObserver(([e]) => {
+      if (seen && e.intersectionRatio >= 0.99) player.claim?.();
+      seen = true;
+    }, { threshold: [0.99] }).observe(frame);
+    if (reducedMotion) {
+      setSplit(0.5);
+      for (const [a, b] of [[first, second], [second, first]]) {
+        a.addEventListener("play", () => { if (b.paused) b.play().catch(() => {}); });
+        a.addEventListener("pause", () => { if (!b.paused) b.pause(); });
+        a.addEventListener("seeked", () => { if (Math.abs(b.currentTime - a.currentTime) > 0.05) b.currentTime = a.currentTime; });
+      }
+    } else setSplit(rest());
   }
 
   // Connector figures (the grasp-bank handoff, saved in .audit/saved/ and off the page for now): thin navy links drawn as

@@ -35,6 +35,7 @@ button { font: inherit; }
   border: 1px solid rgb(255 255 255 / .14); border-radius: 50%; background: rgb(12 14 18 / .6);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); color: #fff; cursor: pointer; }
 .frame-toggle[hidden] { display: none; }
+.frame-toggle::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; } /* a 44px touch target around the 36px button (inset from inside its 1px border) */
 .frame-toggle:focus-visible { outline-color: #fff; outline-offset: -5px; }
 .frame-toggle svg { width: .8rem; height: .8rem; fill: currentColor; }
 .frame-toggle .i-play, .frame-toggle[data-paused] .i-pause { display: none; }
@@ -79,33 +80,73 @@ video:focus-visible { outline: none; }
 .trial .cap { color: var(--muted); font-size: .875rem; line-height: 1.5; }
 .frame.pending { display: grid; place-items: center; border: 1px dashed #c9ccd1; color: var(--quiet); font-size: .875rem; }
 
-/* Method: one stepper player. The four steps sit on the real-world switches' segmented control, stretched to equal
-   columns; under the 16:9 frame run a thin progress bar per step, in the same columns, and the step's caption. Each step
-   plays once and the next starts (app.js). During Stage I and Stage II a card pinned in the frame's corner shows the
-   grasp bank and that stage's use of it, so the one shared bank stays in view. */
-.stepper .seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.stepper .frame { margin-top: 1rem; }
-.pin { position: absolute; top: 1rem; right: 1rem; z-index: 2; width: 9.25rem; margin: 0; padding: .375rem .375rem .6rem; border-radius: .7rem;
-  background: rgb(255 255 255 / .9); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  box-shadow: 0 0 0 1px rgb(1 33 105 / .1), 0 1px 3px rgb(16 24 40 / .06);
-  visibility: hidden; opacity: 0; transform: translateY(-.35rem); transition: opacity .35s, transform .35s, visibility 0s .35s; }
-.pin.on { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
-.pin .thumb { overflow: hidden; aspect-ratio: 1; border-radius: .45rem; background: var(--frame); }
-.pin img { object-position: 41% 50%; transform: scale(1.3); }
-.pin figcaption { display: grid; gap: .1rem; margin: .5rem .2rem 0; font-size: .8125rem; line-height: 1.3; }
-.pin b { color: var(--navy); font-weight: 600; }
-.pin span { color: var(--muted); }
-.stepper-bars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: .9rem; padding: 0 .1875rem; }
-.stepper-bars i { height: 3px; overflow: hidden; border-radius: 2px; background: #e4e6e9; }
-.stepper-bars b { display: block; height: 100%; background: var(--navy); transform: scaleX(0); transform-origin: 0 50%; transition: transform .25s linear; }
-/* The four captions share one grid cell, so the player keeps its height as the steps change. */
+/* Method: one player in three steps: a quiet row of step names in equal columns, a hairline under the step on show (its
+   progress), the 16:9 frame with its pause button, and the step's caption. Each step is a shot
+   stacked in the frame. In the second, Stage I fills the frame and Stage II shows right of the divider: the two clips
+   share one camera, so the robot and table line up across it. --s is the divider's place, a share of the width, and it
+   moves only clip-paths, translates and opacities. The divider is a white hairline with the grasp-bank ball on it,
+   dragged on a 44px strip that leaves vertical swipes to the page; the ball stays inside the frame at either edge.
+   Motion tokens: an easing for arrivals, one for moves between two rests, and three durations, for CSS and app.js. */
+:root { --ease: cubic-bezier(.22, 1, .36, 1); --ease-io: cubic-bezier(.65, 0, .35, 1); --dur-1: 240ms; --dur-2: 480ms; --dur-3: 900ms; }
+@property --s { syntax: "<number>"; inherits: true; initial-value: .5; }
+.stepper .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; border-radius: 0; background: none; }
+.stepper .seg [role="radio"] { padding: .4rem .5rem; color: var(--quiet); }
+.stepper .seg [aria-checked="true"], .stepper .seg [aria-checked="true"]:hover { background: none; box-shadow: none; color: var(--navy); }
+/* The two-headed arrow between the stage names, drawn: Inter as served has no long arrow glyph. */
+.stepper .seg .both { display: inline-block; width: 1.1em; height: .55em; vertical-align: .06em; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.stepper .frame { margin-top: .75rem; isolation: isolate; }
+.stepper .frame-toggle { top: .9rem; bottom: auto; z-index: 6; }
+.stepper .frame:has(video:focus-visible) { outline: 2px solid var(--navy); outline-offset: 3px; }
+.shot, .half, .part { position: absolute; inset: 0; }
+.shot > video, .half > video, .part > video { position: absolute; inset: 0; }
+.duo { --s: .85; --rest: .85; --ball: 3.5rem; --ball-y: 78%; --name-at: .07; --role-at: .17; container-type: inline-size; }
+.half[data-side="2"] { clip-path: inset(0 0 0 calc(var(--s) * 100%)); }
+/* A stage's label sits at the bottom of its side (--w, its share of the width). Below about a fifth of the width its
+   role fades out (--role) and its name stays, fainter; on the last few percent the name goes too. Stage II's label
+   name slides right over its role's place (--role-w, measured by app.js) as the role fades, so it keeps to the corner.
+   Ink and navy keep 7.5:1 or more on these clips, 5:1 at the fainter step. */
+.side { --role: clamp(0, (var(--w) - var(--role-at)) * 20, 1); position: absolute; bottom: .9rem; margin: 0; color: var(--ink); font-size: .8125rem;
+  font-weight: 500; line-height: 1.3; white-space: nowrap; pointer-events: none; opacity: calc(clamp(0, (var(--w) - var(--name-at)) * 27, .8) + var(--role) * .2); }
+.side b { color: var(--navy); font-weight: 600; }
+.side span { opacity: var(--role); }
+.half[data-side="1"] .side { --w: var(--s); left: 1rem; }
+.part .side { --w: 1; --name-at: 0; --role-at: 0; left: 1rem; }
+.half[data-side="2"] .side { --w: calc(1 - var(--s)); right: 1rem; }
+.half[data-side="2"] .side b { display: inline-block; translate: calc((1 - var(--role)) * var(--role-w, 0px)) 0; }
+.divider { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: 2.75rem; margin-left: -1.375rem; translate: calc(var(--s) * 100cqw) 0;
+  cursor: ew-resize; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.divider .line { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; margin-left: -.5px; background: rgb(255 255 255 / .85); box-shadow: 0 0 0 .5px rgb(16 24 40 / .12), 0 0 4px rgb(16 24 40 / .25); }
+.knob { position: absolute; top: var(--ball-y); left: 50%; width: var(--ball); height: var(--ball); margin: calc(var(--ball) / -2) 0 0 calc(var(--ball) / -2); overflow: hidden;
+  border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #fff, 0 3px 12px rgb(16 24 40 / .24); transition: scale var(--dur-1) var(--ease);
+  translate: clamp(calc(var(--ball) / 2 + 2px - var(--s) * 100cqw), 0px, calc(100cqw - var(--ball) / 2 - 2px - var(--s) * 100cqw)) 0; }
+.knob img, .knob canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.divider:hover .knob, .duo.dragging .knob { scale: 1.08; }
+.knob:focus-visible { outline: 2px solid var(--navy); outline-offset: 4px; }
+/* The bank's flight into the ball (app.js): the snapshot in a circle, and the ball's ring, which only fades in. */
+.flier { position: absolute; z-index: 4; pointer-events: none; }
+/* When the browser refuses to start the clips by itself (low power mode), one play button in the frame's centre. */
+.frame-play { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; width: 4rem; height: 4rem; margin: auto; padding: 0; border: 1px solid rgb(255 255 255 / .14);
+  border-radius: 50%; background: rgb(12 14 18 / .6); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); color: #fff; cursor: pointer; }
+.frame-play[hidden] { display: none; }
+.frame-play svg { width: 1.25rem; height: 1.25rem; margin-left: .15rem; fill: currentColor; }
+.frame-play:focus-visible { outline-color: #fff; outline-offset: -6px; }
+.flier canvas { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.flier i { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 3px 12px rgb(16 24 40 / .24); }
+.stepper-bars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: .1rem; }
+.stepper-bars i { justify-self: center; width: min(7.5rem, 70%); height: 2px; overflow: hidden; border-radius: 1px; background: #e4e6e9; opacity: 0;
+  transition: opacity var(--dur-1) var(--ease); }
+.stepper-bars i.on { opacity: 1; }
+.stepper-bars b { display: block; height: 100%; background: var(--navy); transform: scaleX(0); transform-origin: 0 50%; transition: transform var(--dur-1) linear; }
+/* The three captions share one grid cell, so the player keeps its height as the steps change; the old one fades out,
+   then the new one fades in. */
 .stepper-says { display: grid; margin-top: 1rem; color: var(--muted); font-size: .9375rem; line-height: 1.5; }
-.stepper-says p { grid-area: 1 / 1; margin: 0; }
-.stepper-says p:not(.on) { visibility: hidden; }
+.stepper-says p { grid-area: 1 / 1; margin: 0; opacity: 0; visibility: hidden; transition: opacity var(--dur-1) var(--ease), visibility 0s var(--dur-1); }
+.stepper-says p.on { opacity: 1; visibility: visible; transition: opacity var(--dur-2) var(--ease) var(--dur-1), visibility 0s; }
 .stepper-says b { color: var(--ink); font-weight: 600; }
 .stepper-says sub { line-height: 0; }
-.stepper-says .key { margin-right: .6rem; white-space: nowrap; }
-.stepper-says .key::before { content: ""; display: inline-block; width: .6em; height: .6em; margin-right: .35em; border-radius: 50%; background: var(--swatch); vertical-align: .02em; }
+.stepper-says .key, .stepper-says .swatch { white-space: nowrap; }
+.stepper-says .key { margin-right: .6rem; }
+.stepper-says .key::before, .stepper-says .swatch::before { content: ""; display: inline-block; width: .6em; height: .6em; margin-right: .35em; border-radius: 50%; background: var(--swatch); vertical-align: .02em; }
 
 /* Grasp bank: one handoff figure (the Stage I pickup, four grasps from the shared bank labelled with its two roles, the
    Stage II use), drawn with thin navy connectors, then the ablations as claims with their evidence: Table II beside its
@@ -282,14 +323,32 @@ video:focus-visible { outline: none; }
   .fails { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
   .fails > .fail:last-child:nth-child(odd) { width: auto; }
 }
-/* Method stepper under 900px: "Human" stands for "Human demonstration" so four equal steps fit, and the bank card
-   shrinks to one row. Under 480px the step labels drop to the small-label size, so "One policy" keeps clear of its
-   key's edges on a 360px phone. */
-@media (max-width: 900px) {
-  .stepper .long { display: none; }
-  .pin { top: .5rem; right: .5rem; display: flex; align-items: center; gap: .45rem; width: auto; padding: .3rem .6rem .3rem .3rem; border-radius: .55rem; }
-  .pin .thumb { flex: none; width: 2.25rem; border-radius: .35rem; }
-  .pin figcaption { margin: 0; font-size: .75rem; }
+/* Method under 900px: "Human" stands for "Human demonstration" and "Stage I ⟷ II" for the two stages, so three equal
+   steps fit. Under 480px the step labels drop to the small-label size, the stage labels to 12px in the frame's corners,
+   the ball to 48px (still over the 44px touch strip) a little higher, clear of the labels, and it rests at 80% so the
+   "Stage II" peek has room. */
+@media (max-width: 900px) { .stepper .long { display: none; } }
+@media (max-width: 480px) {
+  .seg .long { display: none; }
+  .stepper .seg [role="radio"] { font-size: .8125rem; }
+  .duo { --rest: .8; --ball: 3rem; --ball-y: 72%; --name-at: .14; --role-at: .4; }
+  .side { bottom: .5rem; font-size: .75rem; }
+  .half[data-side="1"] .side, .part .side { left: .55rem; }
+  .stepper .frame-toggle { top: .7rem; bottom: auto; }
+  .half[data-side="2"] .side { right: .55rem; }
 }
-@media (max-width: 480px) { .seg .long { display: none; } .stepper .seg [role="radio"] { font-size: .8125rem; } }
+/* Reduced motion: a static split at 50% that only the visitor moves. The two clips sit side by side, each cropped to
+   its side (the same scale, so the scene still lines up), so each keeps its own native controls in view; the labels
+   move to the top, clear of them, and the divider's strip stops short of them. */
+@media (prefers-reduced-motion: reduce) {
+  .half[data-side="2"] { clip-path: none; pointer-events: none; }
+  .half[data-side="2"] > video { pointer-events: auto; }
+  .half[data-side="1"] > video { right: auto; width: calc(var(--s) * 100%); object-position: 0 50%; }
+  .half[data-side="2"] > video { left: calc(var(--s) * 100%); width: calc((1 - var(--s)) * 100%); object-position: 100% 50%; }
+  .side { top: .9rem; bottom: auto; }
+  .divider { bottom: 3.25rem; }
+  .divider .line { bottom: -3.25rem; pointer-events: none; }
+}
+/* On a phone the native controls take the lower third, so the ball sits just under the labels, clear of the hands at the seam. */
+@media (prefers-reduced-motion: reduce) and (max-width: 480px) { .duo { --ball-y: 45%; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }

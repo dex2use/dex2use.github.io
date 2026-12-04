@@ -156,7 +156,7 @@
       tabEls[id] = b;
       list.appendChild(b);
     });
-    var note = el("p", "note", "All " + trials.length + " real-world trials, failures included, by tool and stage. Select a video to play it with optional audio.");
+    var note = el("p", "note", trials.length + " real-world trials by tool and stage. Dex2Use's failures are in Failure cases above. Select a video to play it with optional audio.");
     var bar = el("div", "bar");
     stageRow = el("div", "stages");
     stageRow.setAttribute("role", "group");
