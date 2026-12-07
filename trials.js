@@ -14,6 +14,7 @@
     {id:"hammer-ours-02-1", tool:"hammer", method:"Dex2Use", label:"Trial 4", condition:"standard", perturbation:false, outcome:"success", failureMode:null, highlight:false, frame:null},
     {id:"hammer-ours-03-1", tool:"hammer", method:"Dex2Use", label:"Trial 7", condition:"standard", perturbation:false, outcome:"success", failureMode:null, highlight:false, frame:null},
     {id:"hammer-ours-04-1", tool:"hammer", method:"Dex2Use", label:"Trial 10", condition:"standard", perturbation:false, outcome:"success", failureMode:null, highlight:false, frame:null},
+    {id:"hammer-s1-0677", tool:"hammer", method:"Dex2Use", label:"Stage I · 1", condition:"stage1", perturbation:false, outcome:null, failureMode:null, highlight:false, frame:null},
     {id:"hammer-fix-0604", tool:"hammer", method:"Dex2Use", label:"Fixed 1", condition:"fixed", perturbation:false, outcome:"success", failureMode:null, highlight:true, frame:null},
     {id:"hammer-fix-0609", tool:"hammer", method:"Dex2Use", label:"Fixed 2", condition:"fixed", perturbation:false, outcome:"success", failureMode:null, highlight:false, frame:null},
     {id:"hammer-fix-0611", tool:"hammer", method:"Dex2Use", label:"Fixed 4", condition:"fixed", perturbation:false, outcome:"success", failureMode:null, highlight:false, frame:null},
